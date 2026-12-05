@@ -1,0 +1,16 @@
+trigger:
+  branches:
+    include: [main]
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+steps:
+  - script: |
+      bash -n scripts/backup-health-check.sh
+      terraform -chdir=terraform fmt -check
+      terraform -chdir=terraform init -backend=false
+      terraform -chdir=terraform validate
+    displayName: Validate Azure Backup Terraform
+  - pwsh: ./scripts/Test-BackupComplianceAndRestore.ps1 -DryRun
+    displayName: Dry-Run Backup Compliance Audit

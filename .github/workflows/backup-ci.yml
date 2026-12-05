@@ -1,0 +1,29 @@
+name: Azure Backup & DR Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 7 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  validate_backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.14.7'
+      - name: Validate Backup IaC & Compliance Scripts
+        shell: pwsh
+        run: |
+          bash -n scripts/backup-health-check.sh
+          terraform -chdir=terraform fmt -check
+          terraform -chdir=terraform init -backend=false
+          terraform -chdir=terraform validate
+          ./scripts/Test-BackupComplianceAndRestore.ps1 -DryRun
