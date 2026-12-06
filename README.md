@@ -41,16 +41,54 @@ flowchart LR
     PS --> ALT["Alert on Failed Jobs (Exit 2)"]
 ```
 
-## Running Locally
+## Step-by-Step Execution Guide
 
-```powershell
-terraform -chdir=terraform fmt -check -recursive
-terraform -chdir=terraform init -backend=false
-terraform -chdir=terraform validate
-./scripts/Test-BackupComplianceAndRestore.ps1 -DryRun
-```
+### Prerequisites
+- **Terraform** `>= 1.6.0`
+- **Azure CLI** (`az`) logged into your subscription
+- **PowerShell** `7+` / `5.1` (or **Bash** `4+`)
 
-> **Provider Note (`azurerm ~> 4.0`):** `soft_delete_enabled` was removed from `azurerm_recovery_services_vault` in this stack because Azure enforces Soft Delete by default under its Secure-by-Default policy, avoiding provider v5 deprecation warnings.
+### Execution Steps
+
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/gunjankumargaurav7350/azure-enterprise-backup-automation.git
+   cd azure-enterprise-backup-automation
+   ```
+
+2. **Authenticate with Azure CLI**
+   ```bash
+   az login
+   az account set --subscription "<SUBSCRIPTION_ID>"
+   ```
+
+3. **Format, initialize, and validate Parent + Child backup modules**
+   ```bash
+   terraform -chdir=terraform fmt -check -recursive
+   terraform -chdir=terraform init -backend=false
+   terraform -chdir=terraform validate
+   ```
+
+4. **Test nightly backup compliance script in Dry-Run mode**
+   ```powershell
+   ./scripts/Test-BackupComplianceAndRestore.ps1 -ResourceGroupName "rg-enterprise-backup-prod" -VaultName "rsv-enterprise-prod" -DryRun
+   ```
+   *(Linux/macOS script check: `bash -n scripts/backup-health-check.sh`)*
+
+5. **Deploy Backup Vaults, Policies, and Protected VMs to Azure**
+   ```bash
+   terraform -chdir=terraform plan -out=backup.tfplan
+   terraform -chdir=terraform apply backup.tfplan
+   ```
+
+6. **Run Live backup compliance & restore readiness audit**
+   ```powershell
+   ./scripts/Test-BackupComplianceAndRestore.ps1 -ResourceGroupName "rg-enterprise-backup-prod" -VaultName "rsv-enterprise-prod"
+   ```
+
+7. **CI/CD Scheduling & Teardown**
+   - Nightly scheduled audit runs at `07:00 UTC` via [.github/workflows/backup-ci.yml](./.github/workflows/backup-ci.yml) and [azure-pipelines.yml](./azure-pipelines.yml).
+   - Destroy test resources when done: `terraform -chdir=terraform destroy`.
 
 ### Module Layout
 
