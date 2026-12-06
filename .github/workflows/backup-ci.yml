@@ -23,7 +23,7 @@ jobs:
         shell: pwsh
         run: |
           bash -n scripts/backup-health-check.sh
-          terraform -chdir=terraform fmt -check
+          terraform -chdir=terraform fmt -check -recursive
           terraform -chdir=terraform init -backend=false
           terraform -chdir=terraform validate
           ./scripts/Test-BackupComplianceAndRestore.ps1 -DryRun

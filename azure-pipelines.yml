@@ -8,7 +8,7 @@ pool:
 steps:
   - script: |
       bash -n scripts/backup-health-check.sh
-      terraform -chdir=terraform fmt -check
+      terraform -chdir=terraform fmt -check -recursive
       terraform -chdir=terraform init -backend=false
       terraform -chdir=terraform validate
     displayName: Validate Azure Backup Terraform

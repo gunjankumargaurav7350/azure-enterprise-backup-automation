@@ -1,13 +1,20 @@
-# High-Level Design — Azure Enterprise Backup & DR
+# High-Level Design — Azure Enterprise Backup & DR Automation
 
-## Objectives
-1. Protect Tier-1 VMs, Azure Files shares, and Managed Disks against accidental deletion, ransomware encryption, and regional outages.
-2. Catch silent backup job failures via automated daily compliance audits rather than discovering missing restore points during an actual incident.
+## Overview
+Parent-Child Terraform backup architecture provisioning Recovery Services Vaults, Data Protection Vaults, Ubuntu 22.04 LTS Gen2 protected VMs, and multi-tier retention policies via `for_each`.
 
-## Architecture Diagram
-![Architecture & Pipeline Flow](./architecture-pipeline-flow.svg)
+## Parent & Child Module Architecture
+The root `terraform/` directory acts strictly as the **Parent (Composition) Layer**, iterating over typed `map(object(...))` input variables using `for_each` to invoke focused **Child Modules** under `terraform/modules/`.
 
-## Key Design Decisions
-- **Geo-Redundancy & Cross-Region Restore (`GeoRedundant` + `cross_region_restore_enabled = true`):** Ensures backups remain restorable in the paired Azure region even if the primary region is unavailable.
-- **Immutability (`Unlocked` Initially):** Vault immutability prevents malicious backup deletion. Starting in `Unlocked` mode allows controlled validation in lower environments before locking permanently for production compliance.
-- **Separate Vault Types:** `azurerm_recovery_services_vault` handles VMs and Azure Files, while `azurerm_data_protection_backup_vault` (`VaultStore`) covers modern Managed Disk, Blob, and PostgreSQL workloads.
+```mermaid
+flowchart LR
+    P["Parent (terraform/)"] -->|"for_each"| VM["modules/linux_vm (Ubuntu 22.04 LTS)"]
+    P -->|"for_each"| BV["modules/backup_vaults (RSV + DPV)"]
+    VM -->|"protected_vm_ids map"| BV
+    BV --> AUD["Test-BackupComplianceAndRestore.ps1"]
+```
+
+## Why Parent/Child Modules with `for_each` + `map`?
+1. **No Index-Shift Destruction:** Unlike `count`, removing a middle key from a `map(object(...))` only destroys that specific resource key without cascading replacements across sibling resources.
+2. **Clear Ownership Boundaries:** Child modules own single-domain Azure resources and validation constraints, while the Parent layer wires cross-module dependencies (e.g., passing `module.resource_groups[each.value.rg_key].name` or `module.networks[each.value.vnet_key].subnet_ids`).
+3. **Cross-Region VM Image Safety:** Where Linux VMs are provisioned, child module `modules/linux_vm` uses the verified multi-region Marketplace image `Canonical / 0001-com-ubuntu-server-jammy / 22_04-lts-gen2 / latest` on `Standard_D2s_v5`, ensuring availability across regions regardless of cost tier.

@@ -16,6 +16,11 @@ Terraform + PowerShell automation for provisioning hardened **Azure Recovery Ser
 │   ├── Test-BackupComplianceAndRestore.ps1
 │   └── backup-health-check.sh
 └── terraform/
+    ├── modules/              # Child modules (called via for_each + map)
+    │   ├── backup_vaults/
+    │   ├── linux_vm/
+    │   ├── network/
+    │   └── resource_group/
     ├── main.tf
     ├── outputs.tf
     ├── variables.tf
@@ -39,13 +44,17 @@ flowchart LR
 ## Running Locally
 
 ```powershell
-terraform -chdir=terraform fmt -check
+terraform -chdir=terraform fmt -check -recursive
 terraform -chdir=terraform init -backend=false
 terraform -chdir=terraform validate
 ./scripts/Test-BackupComplianceAndRestore.ps1 -DryRun
 ```
 
 > **Provider Note (`azurerm ~> 4.0`):** `soft_delete_enabled` was removed from `azurerm_recovery_services_vault` in this stack because Azure enforces Soft Delete by default under its Secure-by-Default policy, avoiding provider v5 deprecation warnings.
+
+### Module Layout
+
+`terraform/` acts as the **Parent module**, wiring `map(object(...))` inputs via `for_each` to child modules under `terraform/modules/` (`backup_vaults`, `linux_vm`, `network`, `resource_group`). Compute workloads under `modules/linux_vm` default to `Canonical / 0001-com-ubuntu-server-jammy / 22_04-lts-gen2 / latest` on `Standard_D2s_v5` for consistent multi-region image availability.
 
 ## Design Docs
 - [High-Level Design (HLD)](./docs/HLD.md)

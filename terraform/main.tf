@@ -6,93 +6,49 @@ locals {
   }
 }
 
-resource "azurerm_resource_group" "backup" {
-  name     = "rg-enterprise-backup-${var.environment}"
-  location = var.location
+module "resource_groups" {
+  source   = "./modules/resource_group"
+  for_each = var.resource_groups
+
+  name     = each.key
+  location = coalesce(each.value.location, var.location)
   tags     = local.tags
 }
 
-resource "azurerm_recovery_services_vault" "rsv" {
-  name                          = "rsv-enterprise-${var.environment}"
-  location                      = azurerm_resource_group.backup.location
-  resource_group_name           = azurerm_resource_group.backup.name
-  sku                           = "Standard"
-  storage_mode_type             = "GeoRedundant"
-  cross_region_restore_enabled  = true
-  public_network_access_enabled = false
-  immutability                  = "Unlocked"
+module "networks" {
+  source   = "./modules/network"
+  for_each = var.virtual_networks
 
-  identity {
-    type = "SystemAssigned"
-  }
-
-  tags = local.tags
+  vnet_name           = each.key
+  location            = module.resource_groups[each.value.resource_group_key].location
+  resource_group_name = module.resource_groups[each.value.resource_group_key].name
+  address_space       = each.value.address_space
+  subnets             = each.value.subnets
+  tags                = local.tags
 }
 
-resource "azurerm_backup_policy_vm" "tier1" {
-  name                = "bkpol-vm-tier1-${var.environment}"
-  resource_group_name = azurerm_resource_group.backup.name
-  recovery_vault_name = azurerm_recovery_services_vault.rsv.name
+module "linux_vms" {
+  source   = "./modules/linux_vm"
+  for_each = var.protected_vms
 
-  policy_type                    = "V2"
-  timezone                       = "UTC"
-  instant_restore_retention_days = 2
-
-  backup {
-    frequency = "Daily"
-    time      = "02:00"
-  }
-
-  retention_daily {
-    count = var.daily_retention_days
-  }
-
-  retention_weekly {
-    count    = var.weekly_retention_weeks
-    weekdays = ["Sunday"]
-  }
-
-  retention_monthly {
-    count    = 12
-    weekdays = ["Sunday"]
-    weeks    = ["First"]
-  }
-
-  retention_yearly {
-    count    = 5
-    weekdays = ["Sunday"]
-    weeks    = ["First"]
-    months   = ["January"]
-  }
+  vm_name             = each.key
+  location            = module.resource_groups[each.value.resource_group_key].location
+  resource_group_name = module.resource_groups[each.value.resource_group_key].name
+  subnet_id           = module.networks[each.value.vnet_key].subnet_ids[each.value.subnet_name]
+  size                = each.value.size
+  tags                = local.tags
 }
 
-resource "azurerm_backup_policy_file_share" "files" {
-  name                = "bkpol-fileshare-${var.environment}"
-  resource_group_name = azurerm_resource_group.backup.name
-  recovery_vault_name = azurerm_recovery_services_vault.rsv.name
-  timezone            = "UTC"
+module "backup_vaults" {
+  source   = "./modules/backup_vaults"
+  for_each = var.backup_vaults
 
-  backup {
-    frequency = "Daily"
-    time      = "03:00"
-  }
-
-  retention_daily {
-    count = var.daily_retention_days
-  }
-}
-
-resource "azurerm_data_protection_backup_vault" "dpv" {
-  name                = "dpv-enterprise-${var.environment}"
-  resource_group_name = azurerm_resource_group.backup.name
-  location            = azurerm_resource_group.backup.location
-  datastore_type      = "VaultStore"
-  redundancy          = "GeoRedundant"
-  soft_delete         = "On"
-
-  identity {
-    type = "SystemAssigned"
-  }
-
-  tags = local.tags
+  vault_name             = each.key
+  dp_vault_name          = each.value.dp_vault_name
+  resource_group_name    = module.resource_groups[each.value.resource_group_key].name
+  location               = module.resource_groups[each.value.resource_group_key].location
+  daily_retention_days   = each.value.daily_retention_days
+  weekly_retention_weeks = each.value.weekly_retention_weeks
+  protected_vm_ids       = { for k, v in module.linux_vms : k => v.vm_id }
+  tags                   = local.tags
 }

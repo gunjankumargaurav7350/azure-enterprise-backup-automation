@@ -1,26 +1,24 @@
-# Low-Level Design — Azure Enterprise Backup & DR
+# Low-Level Design — Azure Enterprise Backup & DR Automation
 
-## Terraform Resources (`terraform/main.tf`)
-| Resource | Key Configuration |
-| :--- | :--- |
-| `azurerm_recovery_services_vault.rsv` | `Standard` SKU, `GeoRedundant`, `cross_region_restore_enabled = true`, `public_network_access_enabled = false`, `immutability = "Unlocked"`, `SystemAssigned` identity |
-| `azurerm_backup_policy_vm.tier1` | `V2` policy, `02:00 UTC`, 2-day instant restore, retention: `30d` daily / `12w` weekly / `12m` monthly / `5y` yearly |
-| `azurerm_backup_policy_file_share.files` | `03:00 UTC` daily snapshot, `30d` retention |
-| `azurerm_data_protection_backup_vault.dpv` | `VaultStore`, `GeoRedundant`, `soft_delete = "On"`, `SystemAssigned` identity |
+## Parent Input Maps (`terraform/variables.tf`)
+- `var.resource_groups`, `var.virtual_networks`, `var.protected_vms`, `var.backup_vaults` (`map(object(...))`)
 
-## Compliance Audit Sequence
+## Child Module Inventory (`terraform/modules/`)
+| Child Module | Resources Provisioned | Key Outputs |
+| :--- | :--- | :--- |
+| `modules/resource_group` | `azurerm_resource_group` | `id`, `name`, `location` |
+| `modules/network` | `azurerm_virtual_network`, `azurerm_subnet` | `vnet_id`, `subnet_ids` |
+| `modules/linux_vm` | `azurerm_network_interface`, `azurerm_linux_virtual_machine` (`Standard_D2s_v5`, Ubuntu 22.04 LTS Gen2) | `vm_id`, `private_ip_address` |
+| `modules/backup_vaults` | `azurerm_recovery_services_vault`, `azurerm_backup_policy_vm`, `azurerm_backup_policy_file_share`, `azurerm_backup_protected_vm`, `azurerm_data_protection_backup_vault` | `recovery_services_vault_id`, `data_protection_vault_id` |
+
+## Execution & Provisioning Sequence
 ```mermaid
 sequenceDiagram
     autonumber
-    participant CRON as Nightly Schedule (07:00 UTC)
-    participant PS as Test-BackupComplianceAndRestore.ps1
-    participant RSV as Recovery Services Vault
-    CRON->>PS: Invoke audit for RG & Vault
-    PS->>RSV: az backup vault backup-properties show
-    PS->>RSV: az backup job list --status Failed
-    alt Failed Jobs > 0
-        PS-->>CRON: Warn & Exit 2
-    else Zero Failed Jobs
-        PS-->>CRON: Exit 0 (Healthy)
-    end
+    participant P as Parent (terraform/)
+    participant VM as modules/linux_vm
+    participant BV as modules/backup_vaults
+    P->>VM: Provision Ubuntu 22.04 LTS VMs via for_each
+    P->>BV: Pass protected_vm_ids map
+    BV->>BV: Attach azurerm_backup_protected_vm via for_each
 ```
